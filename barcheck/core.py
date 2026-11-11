@@ -32,21 +32,23 @@ class Report:
                 "issues": [asdict(issue) for issue in self.issues]}
 
 
-def check_csv(path: str | Path) -> Report:
+def check_csv(path: str | Path, *, max_gap_days: int | None = None) -> Report:
     """Check one daily series or multiple series keyed by an optional symbol column.
 
     Row numbers are CSV record numbers including the header, not physical line
     numbers when quoted fields span lines. I/O and decoding errors are raised.
     """
     with open(path, encoding="utf-8-sig", newline="") as stream:
-        return check_stream(stream)
+        return check_stream(stream, max_gap_days=max_gap_days)
 
 
-def check_stream(stream: TextIO) -> Report:
+def check_stream(stream: TextIO, *, max_gap_days: int | None = None) -> Report:
     """Check CSV text from the stream's current position without closing it.
 
     Open file streams with newline="" to preserve CSV newline handling.
     """
+    if max_gap_days is not None and (type(max_gap_days) is not int or max_gap_days < 1):
+        raise ValueError("max_gap_days must be None or an integer of at least 1.")
     report = Report()
 
     def add(row: int, code: str, message: str) -> None:
@@ -83,7 +85,8 @@ def check_stream(stream: TextIO) -> Report:
                 continue
             values = dict(zip(header, (cell.strip() for cell in cells)))
             symbol = values.get("symbol", "")
-            if "symbol" in header and not symbol:
+            valid_series = "symbol" not in header or bool(symbol)
+            if not valid_series:
                 add(row_number, "missing_symbol", "The symbol is blank.")
             try:
                 if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", values["date"]):
@@ -92,13 +95,22 @@ def check_stream(stream: TextIO) -> Report:
             except ValueError:
                 add(row_number, "invalid_date", "Date must be a valid YYYY-MM-DD date.")
             else:
-                key = (symbol, day)
-                if key in seen:
-                    add(row_number, "duplicate_bar", "This symbol and date already appear in the file.")
-                seen.add(key)
-                if symbol in latest and day < latest[symbol]:
-                    add(row_number, "out_of_order", "Dates must increase within each symbol.")
-                latest[symbol] = max(day, latest.get(symbol, day))
+                if valid_series:
+                    key = (symbol, day)
+                    if key in seen:
+                        add(row_number, "duplicate_bar", "This symbol and date already appear in the file.")
+                    seen.add(key)
+                    if symbol in latest and day < latest[symbol]:
+                        add(row_number, "out_of_order", "Dates must increase within each symbol.")
+                    elif (max_gap_days is not None and symbol in latest
+                          and (day - latest[symbol]).days > max_gap_days):
+                        previous = latest[symbol]
+                        gap = (day - previous).days
+                        series = f" for symbol {symbol}" if symbol else ""
+                        add(row_number, "date_gap",
+                            f"{day.isoformat()} is {gap} calendar days after "
+                            f"{previous.isoformat()}{series}; limit is {max_gap_days}.")
+                    latest[symbol] = max(day, latest.get(symbol, day))
 
             numbers = {}
             for name in REQUIRED[1:]:
