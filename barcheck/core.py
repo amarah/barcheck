@@ -85,7 +85,8 @@ def check_stream(stream: TextIO, *, max_gap_days: int | None = None) -> Report:
                 continue
             values = dict(zip(header, (cell.strip() for cell in cells)))
             symbol = values.get("symbol", "")
-            if "symbol" in header and not symbol:
+            valid_series = "symbol" not in header or bool(symbol)
+            if not valid_series:
                 add(row_number, "missing_symbol", "The symbol is blank.")
             try:
                 if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", values["date"]):
@@ -94,21 +95,22 @@ def check_stream(stream: TextIO, *, max_gap_days: int | None = None) -> Report:
             except ValueError:
                 add(row_number, "invalid_date", "Date must be a valid YYYY-MM-DD date.")
             else:
-                key = (symbol, day)
-                if key in seen:
-                    add(row_number, "duplicate_bar", "This symbol and date already appear in the file.")
-                seen.add(key)
-                if symbol in latest and day < latest[symbol]:
-                    add(row_number, "out_of_order", "Dates must increase within each symbol.")
-                elif (max_gap_days is not None and symbol in latest
-                      and (day - latest[symbol]).days > max_gap_days):
-                    previous = latest[symbol]
-                    gap = (day - previous).days
-                    series = f" for symbol {symbol}" if symbol else ""
-                    add(row_number, "date_gap",
-                        f"{day.isoformat()} is {gap} calendar days after "
-                        f"{previous.isoformat()}{series}; limit is {max_gap_days}.")
-                latest[symbol] = max(day, latest.get(symbol, day))
+                if valid_series:
+                    key = (symbol, day)
+                    if key in seen:
+                        add(row_number, "duplicate_bar", "This symbol and date already appear in the file.")
+                    seen.add(key)
+                    if symbol in latest and day < latest[symbol]:
+                        add(row_number, "out_of_order", "Dates must increase within each symbol.")
+                    elif (max_gap_days is not None and symbol in latest
+                          and (day - latest[symbol]).days > max_gap_days):
+                        previous = latest[symbol]
+                        gap = (day - previous).days
+                        series = f" for symbol {symbol}" if symbol else ""
+                        add(row_number, "date_gap",
+                            f"{day.isoformat()} is {gap} calendar days after "
+                            f"{previous.isoformat()}{series}; limit is {max_gap_days}.")
+                    latest[symbol] = max(day, latest.get(symbol, day))
 
             numbers = {}
             for name in REQUIRED[1:]:

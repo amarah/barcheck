@@ -97,6 +97,18 @@ class Checks(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 check_csv(self.path, max_gap_days=value)
 
+    def test_blank_symbols_do_not_create_secondary_series_issues(self):
+        content = ("symbol," + HEADER
+                   + ",2026-09-01,100,101,99,100,10\n"
+                   + ",2026-09-10,100,101,99,100,10\n"
+                   + ",2026-09-01,100,101,99,100,10\n")
+        self.path.write_text(content, encoding="utf-8")
+        report = check_csv(self.path, max_gap_days=3)
+        self.assertEqual(
+            [(issue.row, issue.code) for issue in report.issues],
+            [(2, "missing_symbol"), (3, "missing_symbol"), (4, "missing_symbol")],
+        )
+
     def test_quoted_csv_and_extra_columns(self):
         content = HEADER.rstrip() + ",note\n" + GOOD.rstrip() + ',"a,b"\n'
         self.assertTrue(self.check(content).ok)
