@@ -91,6 +91,27 @@ class Checks(unittest.TestCase):
                 self.assertEqual(main([str(self.path), "--json"]), expected)
             self.assertEqual(json.loads(output.getvalue())["ok"], expected == 0)
 
+    def test_issue_details_can_be_bounded_without_losing_total(self):
+        content = HEADER + GOOD * 4
+        self.path.write_text(content, encoding="utf-8")
+        report = check_csv(self.path, max_issues=2)
+        self.assertEqual(report.issue_count, 3)
+        self.assertEqual(len(report.issues), 2)
+        self.assertTrue(report.issues_truncated)
+        self.assertFalse(report.ok)
+        self.assertEqual(report.to_dict()["issue_count"], 3)
+
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(main([str(self.path), "--max-issues", "1"]), 1)
+        self.assertIn("found 3 issues", output.getvalue())
+        self.assertIn("Omitted 2 issue details", output.getvalue())
+
+    def test_invalid_issue_limit_is_rejected_by_api(self):
+        for value in (0, -1, True, 1.5):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                check_csv(self.path, max_issues=value)
+
     def test_missing_file_and_invalid_encoding(self):
         for exists in (False, True):
             if exists:
