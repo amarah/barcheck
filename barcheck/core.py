@@ -11,6 +11,11 @@ from typing import TextIO
 REQUIRED = ("date", "open", "high", "low", "close", "volume")
 
 
+def _validate_max_issues(max_issues: int | None) -> None:
+    if max_issues is not None and (type(max_issues) is not int or max_issues < 1):
+        raise ValueError("max_issues must be a positive integer or None.")
+
+
 @dataclass(frozen=True)
 class Issue:
     row: int
@@ -22,35 +27,50 @@ class Issue:
 class Report:
     rows: int = 0
     issues: list[Issue] = field(default_factory=list)
+    issue_count: int = 0
+
+    def __post_init__(self) -> None:
+        if self.issues and self.issue_count == 0:
+            self.issue_count = len(self.issues)
 
     @property
     def ok(self) -> bool:
-        return not self.issues
+        return self.issue_count == 0
+
+    @property
+    def issues_truncated(self) -> bool:
+        return self.issue_count > len(self.issues)
 
     def to_dict(self) -> dict:
         return {"ok": self.ok, "rows": self.rows,
+                "issue_count": self.issue_count,
+                "issues_truncated": self.issues_truncated,
                 "issues": [asdict(issue) for issue in self.issues]}
 
 
-def check_csv(path: str | Path) -> Report:
+def check_csv(path: str | Path, *, max_issues: int | None = None) -> Report:
     """Check one daily series or multiple series keyed by an optional symbol column.
 
     Row numbers are CSV record numbers including the header, not physical line
     numbers when quoted fields span lines. I/O and decoding errors are raised.
     """
+    _validate_max_issues(max_issues)
     with open(path, encoding="utf-8-sig", newline="") as stream:
-        return check_stream(stream)
+        return check_stream(stream, max_issues=max_issues)
 
 
-def check_stream(stream: TextIO) -> Report:
+def check_stream(stream: TextIO, *, max_issues: int | None = None) -> Report:
     """Check CSV text from the stream's current position without closing it.
 
     Open file streams with newline="" to preserve CSV newline handling.
     """
+    _validate_max_issues(max_issues)
     report = Report()
 
     def add(row: int, code: str, message: str) -> None:
-        report.issues.append(Issue(row, code, message))
+        report.issue_count += 1
+        if max_issues is None or len(report.issues) < max_issues:
+            report.issues.append(Issue(row, code, message))
 
     def lines():
         for index, line in enumerate(stream):

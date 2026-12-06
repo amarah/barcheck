@@ -44,7 +44,8 @@ These are synthetic example prices.
 The text report lists the record number, an issue code, and an explanation.
 The header is record 1. For a malformed CSV parse error, the reported number
 is the physical line where parsing stopped. JSON output includes `ok`, `rows`,
-and `issues`. A file-access error instead includes `ok` and `error`.
+`issue_count`, `issues_truncated`, and `issues`. A file-access error instead
+includes `ok` and `error`.
 
 | Exit code | Meaning |
 | --- | --- |
@@ -59,6 +60,13 @@ python -m barcheck prices.csv && python run_backtest.py
 ```
 
 `run_backtest.py` represents your own backtest script.
+
+For a file that may contain many bad rows, cap retained issue details while
+still scanning every row and reporting the full count:
+
+```bash
+python -m barcheck prices.csv --json --max-issues 100
+```
 
 For an installed command, run `python -m pip install .`, then `barcheck prices.csv`.
 This project has not been published to PyPI.
@@ -98,8 +106,9 @@ from adjusted prices. A passing report means the listed checks passed, not
 that the dataset is complete or correct. Instruments that allow zero or
 negative prices need different validation rules.
 
-Duplicate detection keeps one key per bar in memory. Issues are also kept in
-memory; very large files with many errors may need a streaming report later.
+Duplicate detection keeps one key per bar in memory. By default, issues are
+also kept in memory. Use `--max-issues` or the Python API's `max_issues`
+argument to bound issue-detail storage; duplicate keys still grow with input.
 
 ## Development
 
